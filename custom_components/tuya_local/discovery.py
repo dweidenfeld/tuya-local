@@ -85,6 +85,13 @@ def _scan_all():
         return {}
 
 
+def _same_subnet(left, right):
+    """True when both IPv4 addresses share the same /24 prefix."""
+    if not left or not right:
+        return False
+    return left.rsplit(".", 1)[0] == right.rsplit(".", 1)[0]
+
+
 class TuyaLANRediscovery:
     """Active LAN discovery for Tuya devices."""
 
@@ -101,13 +108,10 @@ class TuyaLANRediscovery:
     @callback
     def async_start(self) -> None:
         """Begin periodic discovery tasks."""
-        # TEMPORARILY DISABLED: the sweep is a bit too aggressive and can cause
-        # incorrect IP updates if a device is temporarily unreachable, see #5713.
-        #
-        # if self._unsub_sweep is None:
-        #     self._unsub_sweep = async_track_time_interval(
-        #         self._hass, self._async_sweep, SWEEP_INTERVAL
-        #     )
+        if self._unsub_sweep is None:
+            self._unsub_sweep = async_track_time_interval(
+                self._hass, self._async_sweep, SWEEP_INTERVAL
+            )
         if self._unsub_scan is None:
             self._unsub_scan = async_track_time_interval(
                 self._hass, self._async_discovery_scan, SCAN_INTERVAL
@@ -154,6 +158,16 @@ class TuyaLANRediscovery:
                     continue
                 current = {**entry.data, **entry.options}.get(CONF_HOST)
                 if ip == current:
+                    continue
+                if not _same_subnet(current, ip):
+                    # Discovery is broadcast based: a reply that appears to come
+                    # from another subnet is the NATed gateway, not the device
+                    # (#5713). Ignore it instead of storing a wrong host.
+                    _LOGGER.debug(
+                        "%s: discovery reply from %s is outside the configured "
+                        "subnet of %s; ignoring",
+                        entry.title, ip, current,
+                    )
                     continue
                 # WARNING, not INFO: an IP change is a notable operational event
                 # the user may want to see, and config entries commonly run at
