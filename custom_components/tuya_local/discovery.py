@@ -166,7 +166,9 @@ class TuyaLANRediscovery:
                     _LOGGER.debug(
                         "%s: discovery reply from %s is outside the configured "
                         "subnet of %s; ignoring",
-                        entry.title, ip, current,
+                        entry.title,
+                        ip,
+                        current,
                     )
                     continue
                 # WARNING, not INFO: an IP change is a notable operational event
