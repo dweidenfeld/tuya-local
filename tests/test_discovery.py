@@ -117,6 +117,42 @@ async def test_sweep_no_change_when_ip_same(hass, mocker):
 
 
 @pytest.mark.asyncio
+async def test_sweep_ignores_different_subnet(hass, mocker):
+    """A reply from a different /24 (e.g. the NATed gateway) must not update the host."""
+    entry = _make_entry(hass, host="192.168.1.10")
+    _set_device(hass, returned_state=False)
+    mocker.patch(
+        "custom_components.tuya_local.discovery._find_device",
+        return_value={"ip": "172.18.0.1", "id": DEVID},
+    )
+    update = mocker.spy(hass.config_entries, "async_update_entry")
+
+    await TuyaLANRediscovery(hass)._async_sweep()
+    await hass.async_block_till_done()
+
+    update.assert_not_called()
+    assert entry.data[CONF_HOST] == "192.168.1.10"
+
+
+@pytest.mark.parametrize(
+    "left,right,expected",
+    [
+        ("192.168.1.10", "192.168.1.55", True),
+        ("192.168.1.10", "192.168.1.10", True),
+        ("192.168.1.10", "192.168.2.10", False),
+        ("192.168.1.10", "172.18.0.1", False),
+        (None, "192.168.1.10", False),
+        ("192.168.1.10", None, False),
+        (None, None, False),
+        ("", "192.168.1.10", False),
+    ],
+)
+def test_same_subnet(left, right, expected):
+    """_same_subnet only accepts addresses sharing the /24 prefix."""
+    assert discovery._same_subnet(left, right) is expected
+
+
+@pytest.mark.asyncio
 async def test_sweep_handles_not_found(hass, mocker):
     """A scan that finds nothing must not raise or change anything."""
     entry = _make_entry(hass, host="192.168.1.10")
